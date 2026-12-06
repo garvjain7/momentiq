@@ -124,6 +124,11 @@ button { color: inherit; }
 .selection-note { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; color: #8c838e; }
 .selection-note p { margin: 0; font-size: 11px; }
 .pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.saved-draft { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:16px; padding:15px 18px; border:1px solid #d8cbe9; border-radius:14px; background:linear-gradient(110deg,rgba(245,239,255,.9),rgba(255,255,255,.92)); }
+.saved-draft p { margin:0; color:#665b6a; font-size:13px; }
+.saved-draft strong { color:#29222e; }
+.saved-draft .text-button { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+@media (max-width:600px) { .saved-draft { align-items:flex-start; flex-direction:column; } }
 .pick-card { min-height: 205px; display: flex; flex-direction: column; align-items: flex-start; padding: 20px; text-align: left; border: 0; border-radius: 18px; cursor: pointer; transition: transform .24s ease, box-shadow .24s ease; animation: rise-in .45s ease both; }
 .pick-card:hover { transform: translateY(-4px) rotate(-.4deg); box-shadow: 0 15px 35px rgba(31,25,36,.12); }
 .pick-icon { margin-bottom: 15px; font-size: 24px; }

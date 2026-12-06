@@ -21,6 +21,7 @@ type Stage = "details" | "preview" | "share";
 type Field = { key: string; label: string; placeholder?: string; helper?: string; required?: boolean; multiline?: boolean; type?: "text" | "number" | "date" | "select"; options?: string[] };
 type GeneratedContent = Record<string, unknown>;
 type FormValues = Record<string, string>;
+type StoredDraft = { type?: string; stage?: Stage; values?: FormValues; content?: GeneratedContent; code?: string; questionIndex?: number; previews?: string[] };
 
 const forms: Record<ExperienceType, Field[]> = {
   "year-wrapped": [
@@ -135,6 +136,7 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
   const [loadingIndex, setLoadingIndex] = useState(0);
   const [notice, setNotice] = useState("");
   const [draftRestored, setDraftRestored] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<StoredDraft | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [photoProcessing, setPhotoProcessing] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -149,36 +151,58 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
   const inputWords = Object.entries(details).filter(([key]) => !fields.some((field) => field.key === key && (field.type === "select" || field.type === "date")))
     .reduce((count, [, value]) => count + (typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean).length : 0), 0);
 
+  function restoreDraft(draft: StoredDraft) {
+    const savedType = allowedTypes.find((item) => item.id === draft.type);
+    if (!savedType) return;
+    setType(savedType.id);
+    if (draft.stage && ["details", "preview", "share"].includes(draft.stage)) setStage(draft.stage);
+    if (draft.values && typeof draft.values === "object") setValues((current) => ({ ...current, ...draft.values }));
+    if (draft.content && typeof draft.content === "object") setContent(draft.content);
+    if (typeof draft.code === "string") setCode(draft.code);
+    if (Number.isInteger(draft.questionIndex)) setQuestionIndex(Math.max(0, Math.min(forms[savedType.id].length, draft.questionIndex ?? 0)));
+    if (Array.isArray(draft.previews) && draft.previews.length <= 4) {
+      const photos = draft.previews.filter((preview): preview is string => typeof preview === "string" && preview.startsWith("data:image/jpeg;base64,"));
+      setPreviews(photos);
+      try { setFiles(photos.map(restorePhoto)); } catch { setFiles([]); setPreviews([]); }
+    }
+    setSavedDraft(null);
+    setDraftRestored(true);
+  }
+
+  function startExperience(id: ExperienceType) {
+    setType(id);
+    setStage("details");
+    setValues({ tone: "Warm and reflective", style: "Glossy pop-culture cover", sound: "Big pop anthem" });
+    setFiles([]); setPreviews([]); setContent(null); setArtwork(null);
+    setArtworkStatus("idle"); setArtworkMessage(""); setCode(""); setQuestionIndex(0);
+    setSavedDraft(null); setDraftRestored(true); setNotice("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
         const stored = sessionStorage.getItem(`momentiq-draft:${occasion}`);
         if (stored) {
-        const draft = JSON.parse(stored) as { type?: string; stage?: Stage; values?: FormValues; content?: GeneratedContent; code?: string; questionIndex?: number; previews?: string[] };
-          if (allowedTypes.some((item) => item.id === draft.type)) setType(draft.type as ExperienceType);
-          if (draft.stage && ["details", "preview", "share"].includes(draft.stage)) setStage(draft.stage);
-          if (draft.values && typeof draft.values === "object") setValues((current) => ({ ...current, ...draft.values }));
-          if (draft.content && typeof draft.content === "object") setContent(draft.content);
-          if (typeof draft.code === "string") setCode(draft.code);
-        if (Number.isInteger(draft.questionIndex)) setQuestionIndex(Math.max(0, Math.min(fields.length, draft.questionIndex ?? 0)));
-        if (Array.isArray(draft.previews) && draft.previews.length <= 4) {
-          setPreviews(draft.previews.filter((preview): preview is string => typeof preview === "string" && preview.startsWith("data:image/jpeg;base64,")));
-          setFiles(draft.previews.filter((preview): preview is string => typeof preview === "string" && preview.startsWith("data:image/jpeg;base64,")).map(restorePhoto));
-        }
+          const draft = JSON.parse(stored) as StoredDraft;
+          if (allowedTypes.some((item) => item.id === draft.type)) {
+            if (initialType && draft.type === initialType) restoreDraft(draft);
+            else if (!initialType) setSavedDraft(draft);
+          }
         }
       } catch { sessionStorage.removeItem(`momentiq-draft:${occasion}`); }
       setDraftRestored(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  // Restore once per builder visit.
+  // Inspect once per builder visit; resume drafts only when the user chooses.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [occasion]);
+  }, [occasion, initialType]);
 
   useEffect(() => {
-    if (!draftRestored) return;
+    if (!draftRestored || (!type && savedDraft)) return;
     try { sessionStorage.setItem(`momentiq-draft:${occasion}`, JSON.stringify({ type, stage, values, content, code, questionIndex, previews })); }
     catch { sessionStorage.setItem(`momentiq-draft:${occasion}`, JSON.stringify({ type, stage, values, code, questionIndex })); }
-  }, [code, content, draftRestored, occasion, previews, questionIndex, stage, type, values]);
+  }, [code, content, draftRestored, occasion, previews, questionIndex, savedDraft, stage, type, values]);
 
   useEffect(() => {
     if (busy !== "generate") return;
@@ -332,7 +356,7 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
     <div className="create-progress" aria-label={`Step ${steps.indexOf(stage) + 1} of 3`}>{steps.map((item, index) => <div className={`progress-step ${steps.indexOf(stage) >= index ? "is-active" : ""}`} key={item}><span>{String(index + 1).padStart(2, "0")}</span><b>{item === "details" ? "The details" : item === "preview" ? "The reveal" : "The link"}</b></div>)}</div>
     <section className="create-heading"><span className="section-kicker">{selected ? selected.title.toUpperCase() : intro.tag}</span><h1>{stage === "details" ? selected ? selected.title : intro.title : stage === "preview" ? "Okay, this is getting good." : "Give this moment a link."}</h1><p>{stage === "details" ? selected ? selected.caption : intro.sub : stage === "preview" ? "This is your first look. Nothing’s saved yet." : "Choose a custom code and send it to your people."}</p></section>
 
-    {!selected ? <section className="pick-experience"><div className="selection-note"><span>01 / 02</span><p>Pick what feels right. You can always come back.</p></div><div className="pick-grid">{allowedTypes.map((item) => <button className={`pick-card ${item.color}`} key={item.id} onClick={() => { setType(item.id); setQuestionIndex(0); window.scrollTo({ top: 0, behavior: "smooth" }); }}><span className="pick-icon"><item.icon size={24} aria-hidden="true" /></span><span className="micro-label">{item.id === "year-wrapped" ? "THE HIGHLIGHT REEL" : item.id === "future-me" ? "A LETTER, LATER" : item.id === "birthday-times" ? "THE FRONT PAGE" : item.id === "memory-escape" ? "THE DEEP CUTS" : "FRIEND GROUP CLASSIC"}</span><h2>{item.title}</h2><p>{item.caption}</p><b>Let’s do this <i><ArrowUpRight size={14} aria-hidden="true" /></i></b></button>)}</div></section> : <>
+    {!selected ? <section className="pick-experience"><div className="selection-note"><span>01 / 02</span><p>Pick what feels right. You can always come back.</p></div><div className="pick-grid">{allowedTypes.map((item) => <button className={`pick-card ${item.color}`} key={item.id} onClick={() => startExperience(item.id)}><span className="pick-icon"><item.icon size={24} aria-hidden="true" /></span><span className="micro-label">{item.id === "year-wrapped" ? "THE HIGHLIGHT REEL" : item.id === "future-me" ? "A LETTER, LATER" : item.id === "birthday-times" ? "THE FRONT PAGE" : item.id === "memory-escape" ? "THE DEEP CUTS" : "FRIEND GROUP CLASSIC"}</span><h2>{item.title}</h2><p>{item.caption}</p><b>Let’s do this <i><ArrowUpRight size={14} aria-hidden="true" /></i></b></button>)}</div>{savedDraft?.type && <div className="saved-draft"><p>Your saved draft: <strong>{experiences.find((item) => item.id === savedDraft.type)?.title}</strong></p><button className="text-button" type="button" onClick={() => restoreDraft(savedDraft)}>Continue where you left off <ArrowUpRight size={15} aria-hidden="true" /></button></div>}</section> : <>
       {stage === "details" && <form className="details-layout" onSubmit={generate}>
           <div className="form-main"><button type="button" className="back-link" onClick={() => setType("")}><ArrowLeft size={14} aria-hidden="true" /> All experiences</button><div className="form-intro"><span className="form-step">A FEW GOOD DETAILS</span><h2>Start with the stuff that makes them them.</h2><p>Specific beats perfect. Write it how you’d tell a friend.</p></div>
           <div className="question-progress"><span>QUESTION {String(Math.min(questionIndex + 1, fields.length + 1)).padStart(2, "0")} / {String(fields.length + 1).padStart(2, "0")}</span><div><i style={{ width: `${((questionIndex + 1) / (fields.length + 1)) * 100}%` }} /></div></div>
