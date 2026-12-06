@@ -50,8 +50,8 @@ export function parseNewExperience(value: unknown): NewExperience {
   if (typeof type !== "string" || !EXPERIENCE_TYPES.includes(type as ExperienceType)) {
     throw new RequestValidationError("Choose a supported Momentiq experience.");
   }
-  if (typeof slug !== "string" || !/^[a-z0-9][a-z0-9-]{2,29}$/.test(slug)) {
-    throw new RequestValidationError("Code must be 3–30 lowercase letters, numbers, or hyphens.");
+  if (typeof slug !== "string" || !/^[a-z0-9][a-z0-9-]{1,21}[a-z0-9]$/.test(slug)) {
+    throw new RequestValidationError("Name must be 3–23 lowercase letters, numbers, or hyphens.");
   }
   const parsedInput = boundedObject(inputData ?? {}, "Input data", 100_000);
   const parsedGenerated = boundedObject(generatedData ?? {}, "Generated data", 250_000);
@@ -99,5 +99,5 @@ export function normalizeCode(value: string): string {
 }
 
 export function isValidCode(value: string): boolean {
-  return /^[a-z0-9][a-z0-9-]{2,29}$/.test(value);
+  return /^[a-z0-9][a-z0-9-]{1,21}[a-z0-9]$/.test(value);
 }

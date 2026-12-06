@@ -49,6 +49,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
         status: "published",
         createdAt: data.created_at,
         expiresAt: data.expires_at,
+        theme: typeof input.style === "string" ? input.style : undefined,
         generatedData: publicGeneratedData(data.type, data.generated_data),
         media,
         ...(data.type === "roast-toast" ? {

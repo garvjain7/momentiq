@@ -1,11 +1,13 @@
 import Link from "next/link";
+import { ArrowDown, ArrowRight, ArrowUpRight, Heart, Mail, Music2, Newspaper, ScanSearch, Sparkles } from "lucide-react";
+import { TiltCard } from "@/components/tilt-card";
 
 const experiences = [
-  { title: "Year Wrapped", type: "year-wrapped", path: "my-birthday", number: "01", tag: "YOUR YEAR, YOUR CUT", color: "wrapped-tile", icon: "↗", copy: "The plot twists, tiny wins, and moments that made it yours." },
-  { title: "Future Me", type: "future-me", path: "my-birthday", number: "02", tag: "A NOTE FOR LATER", color: "future-tile", icon: "✉", copy: "Say something to the version of you that’s still becoming." },
-  { title: "Birthday Times", type: "birthday-times", path: "someone-special", number: "03", tag: "BREAKING: BIRTHDAY", color: "times-tile", icon: "✳", copy: "Put your favorite person on the front page. Finally." },
-  { title: "Memory Escape", type: "memory-escape", path: "someone-special", number: "04", tag: "A VERY PERSONAL MYSTERY", color: "mystery-tile", icon: "⌁", copy: "Make them solve the memories only your group knows." },
-  { title: "Roast & Toast", type: "roast-toast", path: "someone-special", number: "05", tag: "THE FRIEND GROUP CLASSIC", color: "roast-tile", icon: "♫", copy: "Collect the stories. Turn the friendly chaos into lyrics." },
+  { title: "Year Wrapped", type: "year-wrapped", path: "my-birthday", number: "01", tag: "YOUR YEAR, YOUR CUT", color: "wrapped-tile", icon: ArrowUpRight, copy: "The plot twists, tiny wins, and moments that made it yours." },
+  { title: "Future Me", type: "future-me", path: "my-birthday", number: "02", tag: "A NOTE FOR LATER", color: "future-tile", icon: Mail, copy: "Say something to the version of you that’s still becoming." },
+  { title: "Birthday Times", type: "birthday-times", path: "someone-special", number: "03", tag: "BREAKING: BIRTHDAY", color: "times-tile", icon: Newspaper, copy: "Put your favorite person on the front page. Finally." },
+  { title: "Memory Escape", type: "memory-escape", path: "someone-special", number: "04", tag: "A VERY PERSONAL MYSTERY", color: "mystery-tile", icon: ScanSearch, copy: "Make them solve the memories only your group knows." },
+  { title: "Roast & Toast", type: "roast-toast", path: "someone-special", number: "05", tag: "THE FRIEND GROUP CLASSIC", color: "roast-tile", icon: Music2, copy: "Collect the stories. Turn the friendly chaos into lyrics." },
 ];
 
 function SoloArtwork() {
@@ -44,9 +46,9 @@ function FriendsArtwork() {
 export default function Home() {
   return <main className="home-shell">
     <header className="site-header">
-      <Link className="brand" href="/" aria-label="Momentiq home">momentiq<span>✳</span></Link>
+      <Link className="brand" href="/" aria-label="Momentiq home">momentiq<span><Sparkles size={18} aria-hidden="true" /></span></Link>
       <nav aria-label="Main navigation"><a href="#experiences">The experiences</a><a href="#how-it-works">How it works</a></nav>
-      <Link className="header-cta" href="#celebrate">Make a moment <span>↗</span></Link>
+      <Link className="header-cta" href="#celebrate">Make a moment <ArrowUpRight size={16} aria-hidden="true" /></Link>
     </header>
 
     <section className="home-hero" id="celebrate">
@@ -54,26 +56,26 @@ export default function Home() {
         <div className="hero-kicker"><span className="kicker-dot" /> BIRTHDAYS, WITH A LITTLE MORE YOU IN THEM</div>
         <h1>Make it feel like <span>their kind of</span> birthday.</h1>
         <p>For the inside jokes, the camera roll, the people who just get it. Make something worth sending to the group chat.</p>
-        <div className="hero-note"><span>✳</span> No account needed <i /> Drafts stay yours until you share</div>
+        <div className="hero-note"><span><Sparkles size={16} aria-hidden="true" /></span> No account needed <i /> Drafts stay yours until you share</div>
       </div>
       <div className="choice-heading"><span>FIRST THINGS FIRST</span><p>Who are we celebrating?</p></div>
       <div className="path-card-grid">
-        <Link className="path-card path-self" href="/celebrate/my-birthday">
-          <div className="path-art art-solo"><SoloArtwork /><span className="art-sticker sticker-self">YOUR DAY<br />YOUR RULES</span><span className="art-caption">chapter 01 · the main character</span></div>
-          <div className="path-card-copy"><div><span className="path-eyebrow">MAKE A MOMENT FOR YOURSELF</span><h2>It’s my birthday</h2><p>Your year, your memories, your next chapter.</p></div><span className="path-arrow">↗</span></div>
-        </Link>
-        <Link className="path-card path-friend" href="/celebrate/someone-special">
-          <div className="path-art art-friends"><FriendsArtwork /><span className="art-sticker sticker-friend">FAVORITE<br />HUMAN ENERGY</span><span className="art-caption">chapter 02 · the people person</span></div>
-          <div className="path-card-copy"><div><span className="path-eyebrow">MAKE A MOMENT FOR YOUR PERSON</span><h2>Someone special</h2><p>Turn what you know about them into a proper surprise.</p></div><span className="path-arrow">↗</span></div>
-        </Link>
+        <TiltCard className="path-tilt"><Link className="path-card path-self" href="/celebrate/my-birthday">
+          <div className="path-art art-solo"><SoloArtwork /><div className="art-preview wrapped-hero-preview"><div className="wrapped-preview-top"><span><Sparkles size={12} /> YOUR YEAR, YOUR CUT</span><b>03 / 08</b></div><div className="wrapped-preview-bars"><i /><i /><i /><i /><i /></div><span className="wrapped-preview-kicker">THE PLOT TWIST</span><strong>You kept<br />showing up.</strong><div className="wrapped-preview-bottom"><span>2026 · A YEAR IN MOMENTS</span><ArrowUpRight size={15} /></div></div><span className="art-caption">chapter 01 · the main character</span></div>
+          <div className="path-card-copy"><div><span className="path-eyebrow">MAKE A MOMENT FOR YOURSELF</span><h2>It’s my birthday</h2><p>Your year, your memories, your next chapter.</p></div><span className="path-arrow"><ArrowUpRight aria-hidden="true" /></span></div>
+        </Link></TiltCard>
+        <TiltCard className="path-tilt"><Link className="path-card path-friend" href="/celebrate/someone-special">
+          <div className="path-art art-friends"><FriendsArtwork /><div className="art-preview newspaper-hero-preview"><div className="newspaper-preview-top"><span>SPECIAL EDITION</span><span>EST. TODAY</span></div><b className="newspaper-preview-masthead">THE BIRTHDAY TIMES</b><div className="newspaper-preview-rule" /><span className="newspaper-preview-kicker">BREAKING: A VERY GOOD HUMAN</span><strong>THE WORLD’S<br />FAVORITE PERSON<br />LEVELS UP</strong><div className="newspaper-preview-photo"><Heart size={27} fill="currentColor" /></div><div className="newspaper-preview-bottom">A LIFE WELL LOVED · VOL. 01</div></div><span className="art-caption">chapter 02 · the people person</span></div>
+          <div className="path-card-copy"><div><span className="path-eyebrow">MAKE A MOMENT FOR YOUR PERSON</span><h2>Someone special</h2><p>Turn what you know about them into a proper surprise.</p></div><span className="path-arrow"><ArrowUpRight aria-hidden="true" /></span></div>
+        </Link></TiltCard>
       </div>
-      <a className="scroll-cue" href="#experiences"><span>↓</span> OR TAKE A LOOK AROUND</a>
+      <a className="scroll-cue" href="#experiences"><span><ArrowDown size={14} aria-hidden="true" /></span> OR TAKE A LOOK AROUND</a>
     </section>
 
     <section className="experience-section" id="experiences">
       <div className="section-topline"><div><span className="section-kicker">FIVE WAYS TO MAKE IT PERSONAL</span><h2>Pick the feeling.<br /><em>We’ll help with the rest.</em></h2></div><p>Each one starts with your details and ends somewhere worth sharing.</p></div>
       <div className="experience-rail">{experiences.map((experience) => <Link className={`experience-tile ${experience.color}`} href={`/celebrate/${experience.path}?type=${experience.type}`} key={experience.type}>
-        <div className="tile-top"><span>{experience.tag}</span><b>{experience.number}</b></div><span className="tile-icon" aria-hidden="true">{experience.icon}</span><h3>{experience.title}</h3><p>{experience.copy}</p><span className="tile-link">MAKE THIS ONE <b>↗</b></span>
+        <div className="tile-top"><span>{experience.tag}</span><b>{experience.number}</b></div><span className="tile-icon" aria-hidden="true"><experience.icon size={24} strokeWidth={1.8} /></span><h3>{experience.title}</h3><p>{experience.copy}</p><span className="tile-link">MAKE THIS ONE <b><ArrowRight size={14} aria-hidden="true" /></b></span>
       </Link>)}</div>
       <div className="rail-hint"><span>SWIPE TO EXPLORE</span><i /></div>
     </section>
@@ -82,6 +84,6 @@ export default function Home() {
       <div className="how-steps"><article><span>01</span><h3>Tell us the lore</h3><p>Drop in a few stories, details, or photos. The specifics are what make it yours.</p></article><article><span>02</span><h3>Make it yours</h3><p>Get a first version, see how it feels, and shape the moment before it goes anywhere.</p></article><article><span>03</span><h3>Send the link</h3><p>Pick a custom link, share it with your people, and let the birthday happen.</p></article></div>
     </section>
 
-    <footer className="site-footer"><Link className="brand" href="/">momentiq<span>✳</span></Link><p>For the people who make your life feel like something.</p><span>MADE WITH A LITTLE EXTRA CARE © MOMENTIQ</span></footer>
+    <footer className="site-footer"><Link className="brand" href="/">momentiq<span><Sparkles size={18} aria-hidden="true" /></span></Link><p>For the people who make your life feel like something.</p><span>MADE WITH A LITTLE EXTRA CARE © MOMENTIQ</span></footer>
   </main>;
 }

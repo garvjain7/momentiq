@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { EXPERIENCE_TYPES, isJsonObject } from "@/lib/experiences/contracts";
-import { GEMINI_TEXT_MODEL, getGemini } from "@/lib/ai/gemini";
+import { GEMINI_TEXT_MODELS, getGemini } from "@/lib/ai/gemini";
 import { makePrompt, MOMENTIQ_SYSTEM_PROMPT, PromptTooLongError } from "@/lib/ai/prompt";
 import { outputSchemas, validateExperienceOutput } from "@/lib/ai/schemas";
 
@@ -97,15 +97,39 @@ export async function POST(request: Request) {
   try {
     const ai = getGemini();
     const outputSchema = outputSchemas[type];
-    const interaction = await ai.interactions.create({
-      model: GEMINI_TEXT_MODEL,
-      system_instruction: MOMENTIQ_SYSTEM_PROMPT,
-      input: [{ type: "text", text: prompt }, ...imageParts],
-      response_format: { type: "text", mime_type: "application/json", schema: outputSchema.json },
-      generation_config: { thinking_level: "low", max_output_tokens: 3000 },
-      store: false,
-    });
+    let interaction;
+    let lastFailure: unknown;
+    for (const [index, model] of GEMINI_TEXT_MODELS.entries()) {
+      try {
+        interaction = await ai.interactions.create({
+          model,
+          system_instruction: MOMENTIQ_SYSTEM_PROMPT,
+          input: [{ type: "text", text: prompt }, ...imageParts],
+          response_format: { type: "text", mime_type: "application/json", schema: outputSchema.json },
+          generation_config: { thinking_level: "low", max_output_tokens: 3000 },
+          store: false,
+        }, {
+          // One short retry for transient overload, then try the second
+          // documented free-tier model. This bounds extra API calls.
+          retries: {
+            strategy: "attempt-count-backoff",
+            maxRetries: 1,
+            backoff: { initialInterval: 1, maxInterval: 2, exponent: 2, maxElapsedTime: 4 },
+          },
+          retry_codes: ["503"],
+        });
+        break;
+      } catch (cause) {
+        lastFailure = cause;
+        const failure = cause as { status?: unknown };
+        const canFallback = failure?.status === 503 && index < GEMINI_TEXT_MODELS.length - 1;
+        if (!canFallback) throw cause;
+        console.warn("Momentiq Gemini model overloaded; trying free-tier fallback", { model, nextModel: GEMINI_TEXT_MODELS[index + 1] });
+      }
+    }
+    if (!interaction) throw lastFailure ?? new Error("No Gemini model was available.");
 
+    if (interaction.status === "incomplete") return error("Gemini stopped before completing the draft. Try again with fewer details or photos.", 502);
     if (!interaction.output_text) return error("Gemini did not return displayable content. Please try again.", 502);
     let output: unknown;
     try { output = JSON.parse(interaction.output_text); }
@@ -122,6 +146,25 @@ export async function POST(request: Request) {
     if (cause instanceof Error && cause.message.includes("GEMINI_API_KEY")) {
       return error("Gemini is not configured. Add GEMINI_API_KEY to the local environment.", 503);
     }
-    return error("Momentiq could not generate this experience. Please try again.", 502);
+    const failure = cause as { status?: unknown; message?: unknown };
+    const upstreamStatus = typeof failure?.status === "number" ? failure.status : 0;
+    const originalMessage = typeof failure?.message === "string" ? failure.message : "Unknown Gemini API error.";
+    const safeMessage = originalMessage
+      .replaceAll(process.env.GEMINI_API_KEY ?? "\u0000", "[redacted]")
+      .replace(/[\r\n\t]+/g, " ")
+      .slice(0, 240);
+    console.error("Momentiq Gemini request failed", { upstreamStatus, message: safeMessage });
+
+    const explanation = upstreamStatus === 400
+      ? "Gemini rejected the request. Check the model access and supported request format."
+      : upstreamStatus === 401 || upstreamStatus === 403
+        ? "Gemini rejected this API key or the project does not have model access."
+        : upstreamStatus === 429
+          ? "Gemini’s free quota is temporarily unavailable. Wait a little and try again."
+          : upstreamStatus >= 500
+            ? "Gemini is temporarily unavailable. Please try again shortly."
+            : "Momentiq could not generate this experience. Please try again.";
+    const detail = process.env.NODE_ENV !== "production" && safeMessage ? ` (${safeMessage})` : "";
+    return error(`${explanation}${detail}`, upstreamStatus === 401 || upstreamStatus === 403 || upstreamStatus === 429 ? 503 : 502);
   }
 }

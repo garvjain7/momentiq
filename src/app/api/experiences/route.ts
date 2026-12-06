@@ -3,6 +3,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { MAX_IMAGE_COUNT, uploadExperienceImages } from "@/lib/experiences/media";
 import { parseNewExperience, RequestValidationError } from "@/lib/experiences/contracts";
 import { createOwnerToken } from "@/lib/experiences/tokens";
+import { randomBytes } from "node:crypto";
 
 export const runtime = "nodejs";
 
@@ -34,13 +35,14 @@ export async function POST(request: Request) {
   }
 
   const supabase = getSupabaseAdmin();
+  const slug = `${draft.slug}-${randomBytes(3).toString("hex")}`;
   const { token, hash } = createOwnerToken();
   let filePaths: string[] = [];
   try {
-    filePaths = await uploadExperienceImages(supabase, draft.slug, files);
+    filePaths = await uploadExperienceImages(supabase, slug, files);
     const { data, error } = await supabase.from("experiences").insert({
       type: draft.type,
-      slug: draft.slug,
+      slug,
       access_token_hash: hash,
       input_data: draft.inputData,
       generated_data: draft.generatedData,
