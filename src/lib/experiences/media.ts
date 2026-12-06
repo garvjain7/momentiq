@@ -6,6 +6,7 @@ export const EXPERIENCE_BUCKET = "momentiq-files";
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const MAX_IMAGE_COUNT = 5;
 export const SIGNED_URL_SECONDS = 15 * 60;
+export const MAX_ARTWORK_BYTES = 900 * 1024;
 
 const IMAGE_TYPES: Record<string, { extension: string; signature: (bytes: Uint8Array) => boolean }> = {
   "image/jpeg": { extension: "jpg", signature: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -50,6 +51,17 @@ export async function uploadExperienceImages(
     if (uploaded.length) await supabase.storage.from(EXPERIENCE_BUCKET).remove(uploaded);
     throw error;
   }
+}
+
+export async function uploadExperienceArtwork(supabase: SupabaseClient, slug: string, file: File) {
+  if (file.size > MAX_ARTWORK_BYTES) throw new Error("Generated artwork must be 900 KB or less.");
+  const extension = await validateImageFile(file);
+  const path = `${slug}/artwork/${randomUUID()}.${extension}`;
+  const { error } = await supabase.storage.from(EXPERIENCE_BUCKET).upload(path, file, {
+    contentType: file.type, cacheControl: "3600", upsert: false,
+  });
+  if (error) throw new Error("Generated artwork upload failed.");
+  return path;
 }
 
 export async function createMediaUrls(supabase: SupabaseClient, paths: string[]) {

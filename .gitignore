@@ -8,3 +8,5 @@ coverage/
 .vercel/
 *.tsbuildinfo
 supabase/.temp/
+
+scripts/.image-test-output/

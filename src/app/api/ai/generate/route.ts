@@ -18,6 +18,14 @@ const InputSchema = z.object({
   details: z.record(z.string(), z.unknown()).default({}),
 }).strict();
 
+const REQUIRED_TEXT_FIELDS: Record<(typeof EXPERIENCE_TYPES)[number], string[]> = {
+  "year-wrapped": ["recipientName", "moments"],
+  "future-me": ["recipientName", "currentChapter", "hopes", "unlockAt"],
+  "birthday-times": ["recipientName", "memories"],
+  "memory-escape": ["recipientName", "memories"],
+  "roast-toast": ["recipientName", "stories"],
+};
+
 function error(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -79,6 +87,11 @@ export async function POST(request: Request) {
   if (!hasOnlyPlainData(details) || Buffer.byteLength(JSON.stringify(details), "utf8") > 12_000) {
     return error("Details must be plain text and under 12 KB.", 400);
   }
+  const missingFields = REQUIRED_TEXT_FIELDS[type].filter((field) => typeof details[field] !== "string" || !(details[field] as string).trim());
+  if (missingFields.length) return error("Add the required personal details before generating this experience.", 400);
+  if (type === "memory-escape" && (details.memories as string).split(/\r?\n+/).filter((memory) => memory.trim()).length < 3) {
+    return error("Add at least three specific memories, one per line, so each clue has a real answer.", 400);
+  }
   if (Object.keys(details).length === 0 && files.length === 0) {
     return error("Add a personal detail or attach a photo before generating.", 400);
   }
@@ -111,6 +124,7 @@ export async function POST(request: Request) {
         }, {
           // One short retry for transient overload, then try the second
           // documented free-tier model. This bounds extra API calls.
+          timeout_ms: 22_000,
           retries: {
             strategy: "attempt-count-backoff",
             maxRetries: 1,
@@ -121,8 +135,11 @@ export async function POST(request: Request) {
         break;
       } catch (cause) {
         lastFailure = cause;
-        const failure = cause as { status?: unknown };
-        const canFallback = failure?.status === 503 && index < GEMINI_TEXT_MODELS.length - 1;
+        const failure = cause as { status?: unknown; name?: unknown; message?: unknown };
+        const upstreamStatus = typeof failure?.status === "number" ? failure.status : 0;
+        const timedOut = failure?.name === "TimeoutError" || (typeof failure?.message === "string" && /timed?\s*out|timeout/i.test(failure.message));
+        const transient = [408, 500, 502, 503, 504].includes(upstreamStatus) || timedOut;
+        const canFallback = transient && index < GEMINI_TEXT_MODELS.length - 1;
         if (!canFallback) throw cause;
         console.warn("Momentiq Gemini model overloaded; trying free-tier fallback", { model, nextModel: GEMINI_TEXT_MODELS[index + 1] });
       }

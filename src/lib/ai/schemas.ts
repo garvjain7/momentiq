@@ -18,7 +18,7 @@ const sectionArray = (item: Record<string, unknown>) => ({ type: "array", items:
 const yearWrapped = z.object({
   title: shortText,
   subtitle: shortText,
-  slides: z.array(z.object({ eyebrow: shortText, heading: shortText, body: text, photoAlt: shortText.optional() }).strict()).min(3).max(8),
+  slides: z.array(z.object({ eyebrow: shortText, heading: shortText, body: text }).strict()).min(3).max(8),
   closingLine: shortText,
 }).strict();
 
@@ -63,7 +63,7 @@ export const outputSchemas = {
     zod: yearWrapped,
     json: object({
       title: stringField, subtitle: stringField,
-      slides: sectionArray(object({ eyebrow: stringField, heading: stringField, body: stringField, photoAlt: stringField }, ["eyebrow", "heading", "body"])),
+      slides: sectionArray(object({ eyebrow: stringField, heading: stringField, body: stringField }, ["eyebrow", "heading", "body"])),
       closingLine: stringField,
     }, ["title", "subtitle", "slides", "closingLine"]),
   },

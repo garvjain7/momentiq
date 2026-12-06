@@ -11,13 +11,13 @@ function noStoreJson(body: unknown, status = 200) {
 }
 
 function publicGeneratedData(type: string, value: unknown) {
-  if (type !== "memory-escape" || !isJsonObject(value) || !Array.isArray(value.clues)) return value;
-  return {
-    ...value,
-    clues: value.clues.map((clue) => isJsonObject(clue)
+  if (!isJsonObject(value)) return value;
+  const publicValue = { ...value };
+  delete publicValue.artworkPath;
+  if (type !== "memory-escape" || !Array.isArray(publicValue.clues)) return publicValue;
+  return { ...publicValue, clues: publicValue.clues.map((clue) => isJsonObject(clue)
       ? Object.fromEntries(Object.entries(clue).filter(([key]) => key !== "acceptedAnswers"))
-      : clue),
-  };
+      : clue) };
 }
 
 export async function GET(_request: Request, { params }: RouteContext) {
@@ -37,7 +37,14 @@ export async function GET(_request: Request, { params }: RouteContext) {
   }
 
   try {
-    const media = await createMediaUrls(supabase, Array.isArray(data.file_paths) ? data.file_paths : []);
+    const artworkPath = isJsonObject(data.generated_data) && typeof data.generated_data.artworkPath === "string" ? data.generated_data.artworkPath : undefined;
+    const allPaths = Array.isArray(data.file_paths) ? data.file_paths : [];
+    const media = await createMediaUrls(supabase, allPaths.filter((path) => path !== artworkPath));
+    let artwork: string | undefined;
+    if (artworkPath) {
+      try { artwork = (await createMediaUrls(supabase, [artworkPath])).find((item) => item.url)?.url ?? undefined; }
+      catch { console.warn("Saved artwork could not be signed; serving the original uploaded photos instead."); }
+    }
     const contributions = data.type === "roast-toast" && Array.isArray(input.contributions)
       ? input.contributions
       : undefined;
@@ -52,6 +59,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
         theme: typeof input.style === "string" ? input.style : undefined,
         generatedData: publicGeneratedData(data.type, data.generated_data),
         media,
+        ...(artwork ? { artwork } : {}),
         ...(data.type === "roast-toast" ? {
           contributions: contributions ?? [],
           acceptingContributions: input.acceptingContributions !== false,

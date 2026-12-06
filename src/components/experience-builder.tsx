@@ -80,9 +80,9 @@ function restorePhoto(dataUrl: string, index: number) {
   return new File([bytes], `moment-${index + 1}.jpg`, { type: mimeType, lastModified: Date.now() });
 }
 
-async function resizePhoto(file: File) {
+async function resizePhoto(file: File, maxDimension = 1400, quality = 0.8) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
@@ -92,8 +92,26 @@ async function resizePhoto(file: File) {
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("This photo could not be resized.")), "image/jpeg", 0.8));
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("This photo could not be resized.")), "image/jpeg", quality));
   return new File([blob], `${file.name.replace(/\.[^.]+$/, "") || "moment"}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
+}
+
+function dataUrlToFile(dataUrl: string, filename: string) {
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+  if (!match) throw new Error("The generated artwork is not in a supported image format.");
+  const raw = atob(match[2]);
+  const bytes = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+  const extension = match[1] === "image/png" ? "png" : match[1] === "image/webp" ? "webp" : "jpg";
+  return new File([bytes], `${filename}.${extension}`, { type: match[1], lastModified: Date.now() });
+}
+
+async function compressArtwork(dataUrl: string) {
+  const source = dataUrlToFile(dataUrl, "momentiq-artwork");
+  let compressed = await resizePhoto(source, 1024, 0.72);
+  if (compressed.size > 900 * 1024) compressed = await resizePhoto(source, 960, 0.58);
+  if (compressed.size > 900 * 1024) throw new Error("This artwork is too large to save with the current photo set. Try generating it again.");
+  return compressed;
 }
 
 export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-birthday" | "someone-special"; initialType?: string }) {
@@ -106,6 +124,10 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [content, setContent] = useState<GeneratedContent | null>(null);
+  const [artwork, setArtwork] = useState<string | null>(null);
+  const [artworkStatus, setArtworkStatus] = useState<"idle" | "generating" | "ready" | "error">("idle");
+  const [artworkMessage, setArtworkMessage] = useState("");
+  const [artworkBusy, setArtworkBusy] = useState(false);
   const [code, setCode] = useState("");
   const [availability, setAvailability] = useState<"idle" | "checking" | "available" | "taken" | "error">("idle");
   const [checkedCode, setCheckedCode] = useState("");
@@ -203,7 +225,7 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
     if (!chosen.length) { event.target.value = ""; return; }
     setPhotoProcessing(true);
     try {
-      const resized = await Promise.all(chosen.map(resizePhoto));
+      const resized = await Promise.all(chosen.map((file) => resizePhoto(file)));
       if ([...files, ...resized].reduce((size, file) => size + file.size, 0) > 3 * 1024 * 1024) throw new Error("After resizing, your photos must total 3 MB or less.");
       const resizedPreviews = await Promise.all(resized.map(readPreview));
       setNotice(""); setFiles((current) => [...current, ...resized]); setPreviews((current) => [...current, ...resizedPreviews]);
@@ -222,15 +244,61 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
     if (!type) return;
     if (type === "future-me" && Date.parse(values.unlockAt ?? "") <= Date.now()) { setNotice("Choose a date in the future for your letter."); return; }
     if (type === "memory-escape" && (values.memories ?? "").split(/\n+/).filter((line) => line.trim()).length < 3) { setNotice("Add at least three memories, one per line, so we can build the mystery."); return; }
-    setBusy("generate"); setNotice("");
+    setBusy("generate"); setNotice(""); setArtwork(null); setArtworkStatus("generating"); setArtworkMessage("");
     try {
       const body = new FormData(); body.set("payload", JSON.stringify({ type, details })); files.forEach((file) => body.append("images", file));
-      const response = await fetch("/api/ai/generate", { method: "POST", body });
+      const [storyResponseResult, artworkResponseResult] = await Promise.allSettled([
+        fetch("/api/ai/generate", { method: "POST", body }),
+        fetch("/api/ai/artwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, details }) }),
+      ]);
+      if (storyResponseResult.status === "rejected") throw storyResponseResult.reason;
+      const response = storyResponseResult.value;
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Couldn’t make this moment yet. Give it another try.");
-      setContent(result.experience.content as GeneratedContent); changeStage("preview");
-    } catch (cause) { setNotice(cause instanceof Error ? cause.message : "Couldn’t make this moment yet. Give it another try."); }
+      setContent(result.experience.content as GeneratedContent);
+      if (artworkResponseResult.status === "fulfilled") {
+        const artworkResult = await artworkResponseResult.value.json().catch(() => ({}));
+        if (artworkResponseResult.value.ok && typeof artworkResult.image === "string" && artworkResult.image.startsWith("data:image/")) {
+          setArtwork(artworkResult.image); setArtworkStatus("ready"); setArtworkMessage("AI artwork is ready. Your uploaded photos stay saved as a fallback.");
+        } else {
+          setArtworkStatus("error"); setArtworkMessage(artworkResult.error ?? "AI artwork couldn’t be made this time. Your story and uploaded photos are still ready.");
+        }
+      } else {
+        setArtworkStatus("error"); setArtworkMessage("AI artwork couldn’t be reached. Your story and uploaded photos are still ready.");
+      }
+      changeStage("preview");
+    } catch (cause) { setArtworkStatus("error"); setArtworkMessage("Artwork generation did not finish. You can retry it from the preview."); setNotice(cause instanceof Error ? cause.message : "Couldn’t make this moment yet. Give it another try."); }
     finally { setBusy(""); }
+  }
+
+  async function regenerateArtwork() {
+    if (!type || !content || artworkBusy) return;
+    setArtworkBusy(true); setArtworkStatus("generating"); setArtworkMessage("");
+    try {
+      const response = await fetch("/api/ai/artwork", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, details }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || typeof result.image !== "string" || !result.image.startsWith("data:image/")) {
+        throw new Error(result.error ?? "AI artwork couldn’t be made this time.");
+      }
+      setArtwork(result.image); setArtworkStatus("ready"); setArtworkMessage("New artwork is ready. Your uploaded photos stay saved as a fallback.");
+    } catch (cause) {
+      setArtworkStatus("error"); setArtworkMessage(cause instanceof Error ? cause.message : "AI artwork couldn’t be made this time.");
+    } finally { setArtworkBusy(false); }
+  }
+
+  function artworkControls() {
+    return <div className={`artwork-status artwork-${artworkStatus}`} role="status" aria-live="polite">
+      <span>{artworkStatus === "generating" ? "Making a custom illustration…" : artworkStatus === "ready" ? artworkMessage : artworkStatus === "error" ? artworkMessage : "A custom illustration will be added when available."}</span>
+      {(artworkStatus === "error" || artworkStatus === "ready") && <button type="button" className="text-button" disabled={artworkBusy} onClick={regenerateArtwork}>{artworkBusy ? "Making another…" : artworkStatus === "ready" ? "Try another illustration" : "Retry illustration"}</button>}
+    </div>;
+  }
+
+  function handleArtworkError() {
+    setArtwork(null);
+    setArtworkStatus("error");
+    setArtworkMessage("The illustration couldn’t be displayed. Your uploaded photos are showing instead.");
   }
 
   async function publish() {
@@ -240,6 +308,7 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
       const body = new FormData();
       body.set("experience", JSON.stringify({ type, slug: normalizedCode, inputData: details, generatedData: content }));
       files.forEach((file) => body.append("files", file));
+      if (artwork) body.set("artwork", await compressArtwork(artwork));
       const response = await fetch("/api/experiences", { method: "POST", body });
       const result = await response.json();
       if (!response.ok) {
@@ -285,9 +354,9 @@ export function ExperienceBuilder({ occasion, initialType }: { occasion: "my-bir
         <aside className={`form-side ${selected.color}`}><span className="side-stamp">A LITTLE MOMENTIQ</span><div className="side-illustration"><span className="side-big-icon"><selected.icon size={48} strokeWidth={1.6} aria-hidden="true" /></span><i /><i /><i /></div><span className="micro-label">{selected.id === "year-wrapped" ? "A YEAR IN THE REARVIEW" : selected.id === "future-me" ? "A MOMENT FOR LATER" : selected.id === "birthday-times" ? "EXTRA! EXTRA!" : selected.id === "memory-escape" ? "BET YOU REMEMBER" : "THE TOAST IS LOADING"}</span><p>{selected.caption}</p><div className="side-bottom"><span>MADE FOR SHARING</span><b>{String(allowedTypes.indexOf(selected) + 1).padStart(2, "0")} / 0{allowedTypes.length}</b></div></aside>
       </form>}
 
-      {stage === "preview" && content && <section className="preview-stage"><ExperienceContent type={type} content={content} theme={values.style} photos={previews} /><div className="preview-actions"><button className="quiet-button" onClick={() => changeStage("details")}><ArrowLeft size={14} aria-hidden="true" /> Tweak the details</button><button className="big-button" onClick={() => changeStage("share")}>This is the one <ArrowUpRight size={17} aria-hidden="true" /></button></div><p className="privacy-note">Still a draft. Nothing has been saved.</p></section>}
+      {stage === "preview" && content && <section className="preview-stage">{artworkControls()}<ExperienceContent type={type} content={content} theme={values.style} photos={artwork ? [] : previews} artwork={artwork ?? undefined} onArtworkError={handleArtworkError} /><div className="preview-actions"><button className="quiet-button" onClick={() => changeStage("details")}><ArrowLeft size={14} aria-hidden="true" /> Tweak the details</button><button className="big-button" onClick={() => changeStage("share")}>This is the one <ArrowUpRight size={17} aria-hidden="true" /></button></div><p className="privacy-note">Still a draft. Nothing has been saved.</p></section>}
 
-      {stage === "share" && content && <section className="share-stage"><div className="share-preview"><ExperienceContent type={type} content={content} theme={values.style} photos={previews} /></div><div className="share-panel"><span className="section-kicker">THE LAST LITTLE THING</span><h2>Make it easy to find.</h2><p>Choose a name for your link. We’ll add a short random ending when it’s created:</p><label className="slug-label">YOUR MOMENT’S LINK<div className="slug-input"><span>{typeof window === "undefined" ? "momentiq.app" : window.location.host}/b/</span><input value={code} onChange={(event) => setCode(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 23))} maxLength={23} placeholder="your-name" autoComplete="off" aria-label="Choose your share code" /></div></label>
+      {stage === "share" && content && <section className="share-stage"><div className="share-preview"><ExperienceContent type={type} content={content} theme={values.style} photos={artwork ? [] : previews} artwork={artwork ?? undefined} onArtworkError={handleArtworkError} /></div><div className="share-panel">{artworkControls()}<span className="section-kicker">THE LAST LITTLE THING</span><h2>Make it easy to find.</h2><p>Choose a name for your link. We’ll add a short random ending when it’s created:</p><label className="slug-label">YOUR MOMENT’S LINK<div className="slug-input"><span>{typeof window === "undefined" ? "momentiq.app" : window.location.host}/b/</span><input value={code} onChange={(event) => setCode(event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 23))} maxLength={23} placeholder="your-name" autoComplete="off" aria-label="Choose your share code" /></div></label>
           <p className="slug-example">Preview: /b/{normalizedCode || "your-name"}-a1b2c3</p>
           <p className={`slug-status slug-${codeAvailable ? "available" : codeStatus}`}>{!validCode ? "3–23 characters · start and end with a letter or number" : codeStatus === "checking" || codeStatus === "idle" ? "Checking that name…" : codeAvailable ? "That name’s free ✨" : codeStatus === "taken" ? "Already taken. Try a different one." : "Couldn’t check right now. Try again."}</p>
           {notice && <p className="inline-error" role="alert">{notice}</p>}

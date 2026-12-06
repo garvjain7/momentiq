@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { MAX_IMAGE_COUNT, uploadExperienceImages } from "@/lib/experiences/media";
+import { MAX_ARTWORK_BYTES, MAX_IMAGE_BYTES, MAX_IMAGE_COUNT, uploadExperienceArtwork, uploadExperienceImages } from "@/lib/experiences/media";
 import { parseNewExperience, RequestValidationError } from "@/lib/experiences/contracts";
 import { createOwnerToken } from "@/lib/experiences/tokens";
 import { randomBytes } from "node:crypto";
@@ -14,8 +14,11 @@ function jsonError(message: string, status: number) {
 export async function POST(request: Request) {
   let draft;
   let files: File[] = [];
+  let artwork: File | null = null;
   try {
     const contentType = request.headers.get("content-type") ?? "";
+    const contentLength = Number(request.headers.get("content-length") ?? 0);
+    if (contentLength > MAX_IMAGE_BYTES + MAX_ARTWORK_BYTES + 256_000) return jsonError("Photos and artwork are too large to publish.", 413);
     let raw: unknown;
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -23,6 +26,9 @@ export async function POST(request: Request) {
       if (typeof encoded !== "string") throw new RequestValidationError("Experience details are missing.");
       raw = JSON.parse(encoded);
       files = form.getAll("files").filter((entry): entry is File => entry instanceof File && entry.size > 0);
+      const artworkEntry = form.get("artwork");
+      artwork = artworkEntry instanceof File && artworkEntry.size > 0 ? artworkEntry : null;
+      if (artwork && artwork.size > MAX_ARTWORK_BYTES) throw new RequestValidationError("Generated artwork must be 900 KB or less.");
       if (files.length > MAX_IMAGE_COUNT) throw new RequestValidationError(`Choose no more than ${MAX_IMAGE_COUNT} photos.`);
     } else {
       raw = await request.json();
@@ -38,14 +44,26 @@ export async function POST(request: Request) {
   const slug = `${draft.slug}-${randomBytes(3).toString("hex")}`;
   const { token, hash } = createOwnerToken();
   let filePaths: string[] = [];
+  let artworkPath: string | null = null;
   try {
     filePaths = await uploadExperienceImages(supabase, slug, files);
+    if (artwork) {
+      try {
+        artworkPath = await uploadExperienceArtwork(supabase, slug, artwork);
+        filePaths.push(artworkPath);
+      } catch (error) {
+        console.warn("Generated artwork could not be saved; publishing with the uploaded photos as fallback.", {
+          error: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
+    }
+    const generatedData = artworkPath ? { ...draft.generatedData, artworkPath } : draft.generatedData;
     const { data, error } = await supabase.from("experiences").insert({
       type: draft.type,
       slug,
       access_token_hash: hash,
       input_data: draft.inputData,
-      generated_data: draft.generatedData,
+      generated_data: generatedData,
       file_paths: filePaths,
       expires_at: draft.expiresAt,
     }).select("id, slug, type, created_at, expires_at").single();
